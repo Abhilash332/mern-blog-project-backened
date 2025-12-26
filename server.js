@@ -19,6 +19,7 @@ import fs from 'fs';
 import aws from "aws-sdk";
 import Notification from "./Schema/Notification.js";
 import Comment from './Schema/Comment.js';
+import ImageKit from 'imagekit';
 
 const serviceAccountKey = JSON.parse(fs.readFileSync('./mern-blog-site-a8009-firebase-adminsdk-fbsvc-298ae099ae.json', 'utf-8'));
 
@@ -43,7 +44,11 @@ let emailRegex = /^\w+([\.-]?\w+)*@\w+([\.-]?\w+)*(\.\w{2,3})+$/; // regex for e
 let passwordRegex = /^(?=.*\d)(?=.*[a-z])(?=.*[A-Z]).{6,20}$/; // regex for password
 
 server.use(express.json());
-server.use(cors());
+server.use(cors({
+    origin: '*',                 // Allow ALL websites (React, HTML file, etc.)
+    methods: ['GET', 'POST'],    // Allow these actions
+    allowedHeaders: ['Content-Type', 'Authorization']
+}));
 
 if (!process.env.DB_LOCATION) {
     console.error("Missing DB_LOCATION in environment variables.");
@@ -59,22 +64,33 @@ mongoose.connect(process.env.DB_LOCATION, {
 });
 
 //setting up s3 bucket
-const s3 = new aws.S3({
-    region: 'ap-south-1',
-    accessKeyId: process.env.AWS_ACCESS_KEY,
-    secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY
-})
+// const s3 = new aws.S3({
+//     region: 'ap-south-1',
+//     accessKeyId: process.env.AWS_ACCESS_KEY,
+//     secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY
+// })
+
+const imagekit = new ImageKit({
+    publicKey : process.env.IMAGEKIT_PUBLIC_KEY,
+    privateKey : process.env.IMAGEKIT_PRIVATE_KEY,
+    urlEndpoint : process.env.IMAGEKIT_URL_ENDPOINT
+});
 
 const generateUploadURL = async () => {
-    const date = new Date();
-    const ImageName = `${nanoid()}-${date.getTime()}.jpeg`;
-    return await s3.getSignedUrlPromise('putObject', {
-        Bucket: 'blogging-site1',
-        Key: ImageName,
-        Expires: 1000,
-        ContentType: "image/jpeg"
-    })
+    const result = imagekit.getAuthenticationParameters();
+    return result;
 }
+
+// const generateUploadURL = async () => {
+//     const date = new Date();
+//     const ImageName = `${nanoid()}-${date.getTime()}.jpeg`;
+//     return await s3.getSignedUrlPromise('putObject', {
+//         Bucket: 'blogging-site1',
+//         Key: ImageName,
+//         Expires: 1000,
+//         ContentType: "image/jpeg"
+//     })
+// }
 const verifyJWT = (req, res, next) => {
     const authHeader = req.headers['authorization'];
     const token = authHeader && authHeader.split(" ")[1];
@@ -108,12 +124,24 @@ const generateUsername = async (email) => {
     return username;
 }
 
+// server.get('/get-upload-url', (req, res) => {
+//     generateUploadURL().then(url => res.status(200).json({ uploadURL: url }))
+//         .catch(err => {
+//             console.log(err.message);
+//             return res.status(500).json({ error: err.message })
+//         })
+// })
 server.get('/get-upload-url', (req, res) => {
-    generateUploadURL().then(url => res.status(200).json({ uploadURL: url }))
-        .catch(err => {
-            console.log(err.message);
-            return res.status(500).json({ error: err.message })
-        })
+    try {
+        // No 'await', no '.then()'
+        const result = imagekit.getAuthenticationParameters();
+        
+        res.status(200).json(result);
+    } catch (err) {
+        // This catch block handles errors if your keys are missing/wrong
+        console.log(err);
+        res.status(500).json({ error: err.message });
+    }
 })
 
 server.post("/signup", (req, res) => {
