@@ -17,7 +17,10 @@ import Notification from "./Schema/Notification.js";
 import Comment from './Schema/Comment.js';
 import ImageKit from 'imagekit';
 
-const serviceAccountKey = JSON.parse(fs.readFileSync('./mern-blog-site-a8009-firebase-adminsdk-fbsvc-298ae099ae.json', 'utf-8'));
+// Remove the fs.readFileSync line entirely and replace it with:
+const serviceAccountKey = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT);
+
+
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
