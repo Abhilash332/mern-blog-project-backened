@@ -11,29 +11,40 @@ import jwt from 'jsonwebtoken';
 import cors from 'cors';
 import admin from "firebase-admin";
 import { getAuth } from "firebase-admin/auth";
-import fs from 'fs';
 import aws from "aws-sdk";
 import Notification from "./Schema/Notification.js";
 import Comment from './Schema/Comment.js';
 import ImageKit from 'imagekit';
 
-// Remove the fs.readFileSync line entirely and replace it with:
-const serviceAccountKey = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT);
-
-
-
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-// Load the .env file from the same directory
+// 1. LOAD ENVIRONMENT VARIABLES FIRST
+// 1. LOAD ENVIRONMENT VARIABLES FIRST
 dotenv.config({ path: path.resolve(__dirname, '.env') });
+
+// 2. Initialize Firebase using the separate environment variables
+admin.initializeApp({
+    credential: admin.credential.cert({
+        projectId: process.env.FIREBASE_PROJECT_ID,
+        clientEmail: process.env.FIREBASE_CLIENT_EMAIL,
+        // The replace function ensures the \n characters are parsed as actual line breaks
+        privateKey: process.env.FIREBASE_PRIVATE_KEY ? process.env.FIREBASE_PRIVATE_KEY.replace(/\\n/g, '\n') : undefined
+    })
+});
+
+// Remove the old serviceAccountKey JSON.parse line completely!
+
+
 
 const server = express();
 const PORT = 3000;
 
-admin.initializeApp({
-    credential: admin.credential.cert(serviceAccountKey)
-});
+// admin.initializeApp({
+//     credential: admin.credential.cert(serviceAccountKey)
+// });
+
+// ... the rest of your server code stays the same
 
 let emailRegex = /^\w+([\.-]?\w+)*@\w+([\.-]?\w+)*(\.\w{2,3})+$/; // regex for email
 let passwordRegex = /^(?=.*\d)(?=.*[a-z])(?=.*[A-Z]).{6,20}$/; // regex for password
