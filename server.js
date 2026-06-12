@@ -10,21 +10,16 @@ import { nanoid } from 'nanoid';
 import jwt from 'jsonwebtoken';
 import cors from 'cors';
 import admin from "firebase-admin";
-//import serviceAccountKey from "./mern-blog-site-a8009-firebase-adminsdk-fbsvc-298ae099ae.json" assert { type:"json"};
-//import serviceAccountKey from './mern-blog-site-a8009-firebase-adminsdk-fbsvc-298ae099ae.json' assert { type: "json" };
-import { getAuth } from "firebase-admin/auth"
-// import fs from "fs";
-// const serviceAccountKey = JSON.parse(fs.readFileSync("./mern-blog-site-a8009-firebase-adminsdk-fbsvc-298ae099ae.json"));
+import { getAuth } from "firebase-admin/auth";
 import fs from 'fs';
 import aws from "aws-sdk";
 import Notification from "./Schema/Notification.js";
 import Comment from './Schema/Comment.js';
 import ImageKit from 'imagekit';
 
-const serviceAccountKey = JSON.parse(fs.readFileSync('./mern-blog-site-a8009-firebase-adminsdk-fbsvc-298ae099ae.json', 'utf-8'));
+// Remove the fs.readFileSync line entirely and replace it with:
+const serviceAccountKey = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT);
 
-
-//const serviceAccountKey = require("./mern-blog-site-a8009-firebase-adminsdk-fbsvc-298ae099ae.json");
 
 
 const __filename = fileURLToPath(import.meta.url);
@@ -38,15 +33,15 @@ const PORT = 3000;
 
 admin.initializeApp({
     credential: admin.credential.cert(serviceAccountKey)
-})
+});
 
 let emailRegex = /^\w+([\.-]?\w+)*@\w+([\.-]?\w+)*(\.\w{2,3})+$/; // regex for email
 let passwordRegex = /^(?=.*\d)(?=.*[a-z])(?=.*[A-Z]).{6,20}$/; // regex for password
 
 server.use(express.json());
 server.use(cors({
-    origin: '*',                 // Allow ALL websites (React, HTML file, etc.)
-    methods: ['GET', 'POST'],    // Allow these actions
+    origin: process.env.CLIENT_URL || '*',     // Secure this via .env in production
+    methods: ['GET', 'POST', 'PUT', 'DELETE'], // Allowed actions
     allowedHeaders: ['Content-Type', 'Authorization']
 }));
 
@@ -63,13 +58,6 @@ mongoose.connect(process.env.DB_LOCATION, {
     console.error("MongoDB connection error:", err);
 });
 
-//setting up s3 bucket
-// const s3 = new aws.S3({
-//     region: 'ap-south-1',
-//     accessKeyId: process.env.AWS_ACCESS_KEY,
-//     secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY
-// })
-
 const imagekit = new ImageKit({
     publicKey : process.env.IMAGEKIT_PUBLIC_KEY,
     privateKey : process.env.IMAGEKIT_PRIVATE_KEY,
@@ -81,16 +69,6 @@ const generateUploadURL = async () => {
     return result;
 }
 
-// const generateUploadURL = async () => {
-//     const date = new Date();
-//     const ImageName = `${nanoid()}-${date.getTime()}.jpeg`;
-//     return await s3.getSignedUrlPromise('putObject', {
-//         Bucket: 'blogging-site1',
-//         Key: ImageName,
-//         Expires: 1000,
-//         ContentType: "image/jpeg"
-//     })
-// }
 const verifyJWT = (req, res, next) => {
     const authHeader = req.headers['authorization'];
     const token = authHeader && authHeader.split(" ")[1];
@@ -105,9 +83,14 @@ const verifyJWT = (req, res, next) => {
         next()
     })
 }
-const formatDatatoSend = (user) => {
 
-    const access_token = jwt.sign({ id: user._id }, process.env.SECRET_ACCESS_KEY)
+const formatDatatoSend = (user) => {
+    // FIX: Added a 7-day expiration time to the token
+    const access_token = jwt.sign(
+        { id: user._id }, 
+        process.env.SECRET_ACCESS_KEY, 
+        { expiresIn: '7d' }
+    );
 
     return {
         access_token,
@@ -124,21 +107,11 @@ const generateUsername = async (email) => {
     return username;
 }
 
-// server.get('/get-upload-url', (req, res) => {
-//     generateUploadURL().then(url => res.status(200).json({ uploadURL: url }))
-//         .catch(err => {
-//             console.log(err.message);
-//             return res.status(500).json({ error: err.message })
-//         })
-// })
 server.get('/get-upload-url', (req, res) => {
     try {
-        // No 'await', no '.then()'
         const result = imagekit.getAuthenticationParameters();
-        
         res.status(200).json(result);
     } catch (err) {
-        // This catch block handles errors if your keys are missing/wrong
         console.log(err);
         res.status(500).json({ error: err.message });
     }
@@ -171,9 +144,7 @@ server.post("/signup", (req, res) => {
             }
             return res.status(500).json({ "error": err.message })
         })
-        console.log(hashed_password)
     })
-
 })
 
 server.post("/signin", (req, res) => {
@@ -222,7 +193,7 @@ server.post("/google-auth", async (req, res) => {
                     return res.status(403).json({ "error": "This email was signed up without google. Please log in with password to access the account" })
                 }
             }
-            else {//sign up
+            else { // sign up
                 let username = await generateUsername(email)
                 user = new User({
                     personal_info: {
@@ -300,7 +271,6 @@ server.post("/all-latest-blogs-count", (req, res) => {
             console.log(err.message);
             return res.status(500).json({ error: err.message })
         })
-
 })
 
 server.get("/trending-blogs", (req, res) => {
@@ -456,7 +426,9 @@ server.post("/create-blog", verifyJWT, (req, res) => {
     }
 
     tags = tags.map(tag => tag.toLowerCase());
-    let blog_id = id || title.replace(/[^a-zA-Z0-9]/g, ' ').replace(/\s+/g, "-").trim() + nanoid();
+    
+    // FIX: Converted title to lowercase for SEO-friendly, clean URL slugs
+    let blog_id = id || title.toLowerCase().replace(/[^a-zA-Z0-9]/g, ' ').replace(/\s+/g, "-").trim() + "-" + nanoid();
     
     if(id){
         Blog.findOneAndUpdate({blog_id},{title,des,banner,content,tags,draft:draft ? draft : false})
@@ -794,8 +766,11 @@ server.post("/delete-blog", verifyJWT, (req,res)=>{
     .then(blog=>{
         Notification.deleteMany({blog:blog._id}).then(data => console.log('notifications deleted'));
         Comment.deleteMany({blog_id:blog._id}).then(data=>console.log('comments deleted'));
-        User.findOneAndUpdate({_id:user_id},{$pull:{blog:blog._id}, $inc:{"account_info.total_posts":-1}})
+        
+        // FIX: Changed "blog" to "blogs" in $pull
+        User.findOneAndUpdate({_id:user_id},{$pull:{blogs:blog._id}, $inc:{"account_info.total_posts":-1}})
         .then(user=>console.log('Blog Deleted'))
+        
         return res.status(200).json({status:'done'});
     })
     .catch(err=>{
